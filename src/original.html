@@ -727,6 +727,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <section id="cultureViewBar" aria-label="培养室视图" hidden>
   <div class="culture-view-label">培养室<small id="cultureDishName"></small></div>
   <div class="seg" role="group" aria-label="切换培养室视图"><button type="button" id="cultureStageTab" data-culture-view="stage" aria-pressed="true">3D 展台</button><button type="button" id="cultureMonitorTab" data-culture-view="monitor" aria-pressed="false">数据监控</button></div>
+  <div id="cultureManagement" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="chip" id="sampleBtn">示例皿</button><button class="chip" id="returnFirstBtn" hidden>我的培养皿</button><button class="chip" id="clearBtn" type="button">清空示例</button><select class="chip" id="dishSwitcher" aria-label="切换培养皿" hidden></select><button class="chip" id="stageNewDish" type="button">＋ 新建一皿</button></div>
   <span id="cultureInteraction"></span><button type="button" id="cultureObserve" hidden>返回观察 · 可旋转</button>
 </section>
 <div id="top" class="hud">
@@ -770,7 +771,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   </section>
   <div class="row" id="speedRow"><span class="lbl">速度</span><div class="seg" id="spdSeg" role="group" aria-label="速度"><button data-v="0" aria-pressed="false">暂停</button><button data-v="2" aria-pressed="true">×1</button><button data-v="8" aria-pressed="false">×4</button></div></div>
   <hr>
-  <div class="row" style="justify-content:flex-start;gap:8px"><button class="chip" id="sampleBtn">示例皿</button><button class="chip" id="returnFirstBtn" hidden>我的培养皿</button><button class="chip" id="clearBtn">清空</button></div>
+
 </aside>
 
 <div id="observeBar" class="hud panel" role="group" aria-label="观察与接种">
@@ -1626,7 +1627,8 @@ bindSeg('spdSeg', v => { speed = +v; });
 document.getElementById('lidBtn').onclick = () => { toggleLid(); click(); saveFirstDish(); };
 document.getElementById('sampleBtn').onclick = () => { openSample(); };
 document.getElementById('clearBtn').onclick = () => {
-  if (momentBusy || firstActive) return;
+  if (momentBusy) return;
+  if (firstActive) return resetCurrentDish();
   if (planting) finishPlanting(false);
   colonies = []; hours = 0; dirty = true;
   showOverview();
@@ -2952,7 +2954,9 @@ function applyFirstRecord(record,{fromStorage=false}={}) {
 function renderFirstControls() {
   document.getElementById('sampleBtn').hidden = !firstActive;
   document.getElementById('returnFirstBtn').hidden = firstActive || !firstRecord;
-  document.getElementById('clearBtn').hidden = firstActive;
+  document.getElementById('clearBtn').hidden = false;
+  document.getElementById('clearBtn').textContent = firstActive ? '重置当前皿' : '清空示例';
+  renderDishSwitcher();
   document.getElementById('moment-btn').hidden = firstActive;
   document.getElementById('speedRow').hidden = firstActive;
   monitorBtn.hidden = !firstActive || !monitorView.hidden;
@@ -3487,6 +3491,42 @@ function appOpenDish(id) {
   firstActive = false;
   saveAppMeta();
   appNavigate('stage');
+}
+// A new identity prevents old model replies and replay frames from becoming this culture's history.
+function freshCulture(record, id, now) {
+  return {version:1,id,name:record.name,medium:record.medium||'pda',method:record.method||'point',
+    species:[...record.species],colonies:[],observations:[],litSpecies:[],hours:0,
+    history:[{hours:0,coverage:0}],temperature:record.temperature,light:record.light,lidOn:true,
+    updatedAt:now,fastRemaining:3};
+}
+function renderDishSwitcher() {
+  const select=document.getElementById('dishSwitcher');
+  select.replaceChildren();
+  select.hidden=!firstRecord;
+  for(const dish of appDishes()) {
+    const option=document.createElement('option');option.value=dish.id;
+    option.textContent=(dish.name||'培养皿')+' · '+(dish.colonies.length?'培养中':'待接种');
+    option.selected=dish.id===firstRecord?.id;select.append(option);
+  }
+}
+document.getElementById('dishSwitcher').onchange=event=>appOpenDish(event.target.value);
+document.getElementById('stageNewDish').onclick=()=>appNavigate('new');
+function resetCurrentDish() {
+  if(!firstActive||!firstRecord||momentBusy)return;
+  if(!window.confirm('重置“'+(firstRecord.name||'当前培养皿')+'”？本皿菌落、生长进度和观察记录将清空，保留菌种、培养基与温度。其他培养皿不受影响。'))return;
+  if(syncStorage())return appToast('存档已更新，请确认当前培养皿后重试。');
+  if(planting)finishPlanting(false);
+  appRestoreReplay();
+  const previous=firstRecord.id;
+  const fresh=freshCulture(firstRecord,crypto.randomUUID(),Date.now());
+  Life.ensure(fresh);
+  if(!writeFirstDish(fresh))return appToast('存档写入失败，未重置。请先导出备份。');
+  appMeta.frames=appMeta.frames.filter(frame=>frame.dishId!==previous);
+  appMeta.events=appMeta.events.filter(event=>event.dishId!==previous);
+  saveAppMeta();
+  firstRecord=fresh;savedAt=fresh.updatedAt;savedSetup=setupIdentity(fresh);firstActive=false;
+  appNavigate('stage',{startInoculation:true});
+  appToast('当前皿已重置，可以重新接种。其他皿仍保留。');
 }
 function appMediumFor(sp) { return sp.id==='vib'?'sea':sp.algae?'algae':sp.cls==='真菌'?'pda':'lb'; }
 function appUnlocked(id) {

@@ -271,3 +271,7 @@
   #homeUniverse .home-heading,#homeUniverse .home-main-actions,#homeUniverse .home-hero-foot{transition:none}
   .home-journey-caption{width:270px}.home-journey-caption p{font-size:22px}
 }
+
+/* Keep culture actions available in both stage and monitor views. */
+#cultureManagement .chip{white-space:nowrap;flex-shrink:0}#dishSwitcher{max-width:170px;color:inherit;background:var(--panel,#fff)}
+@media(max-width:680px){#cultureViewBar{flex-wrap:wrap;height:auto}#cultureManagement{order:5;width:100%}#cultureManagement .chip{font-size:11px;padding:6px}}
